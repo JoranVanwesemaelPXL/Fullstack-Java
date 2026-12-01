@@ -1,6 +1,7 @@
-import { computed, inject } from '@angular/core';
-import { patchState, signalStore, withComputed, withMethods, withState } from '@ngrx/signals';
+import { computed, effect, inject } from '@angular/core';
+import { patchState, signalStore, withComputed, withHooks, withMethods, withState } from '@ngrx/signals';
 import { firstValueFrom } from 'rxjs';
+import { AuthService } from '../auth/auth.service';
 import { toApiError } from '../models/api-error.model';
 import { Recipe } from '../models/recipe.model';
 import { RecipeService } from '../services/recipe.service';
@@ -60,6 +61,21 @@ export const RecipeStore = signalStore(
 
     clearAllergenFilter(): void {
       patchState(store, { excludedAllergens: [] });
+    },
+  })),
+
+  // Het allergenenfilter is een keuze van één gebruiker: wissen als de gebruiker wisselt.
+  // Het menu zelf is voor iedereen hetzelfde en blijft staan.
+  withHooks((store, auth = inject(AuthService)) => ({
+    onInit(): void {
+      let previousUser = auth.user()?.username ?? null;
+      effect(() => {
+        const currentUser = auth.user()?.username ?? null;
+        if (currentUser !== previousUser) {
+          previousUser = currentUser;
+          store.clearAllergenFilter();
+        }
+      });
     },
   })),
 );

@@ -1,0 +1,32 @@
+{
+  "/api/recipes": {
+    "target": "http://localhost:8081",
+    "secure": false,
+    "logLevel": "debug"
+  },
+  "/api/ingredients": {
+    "target": "http://localhost:8081",
+    "secure": false,
+    "logLevel": "debug"
+  },
+  "/api/orders": {
+    "target": "http://localhost:8082",
+    "secure": false,
+    "logLevel": "debug"
+  },
+  "/api/stock": {
+    "target": "http://localhost:8083",
+    "secure": false,
+    "logLevel": "debug"
+  },
+  "/api/delivery-slots": {
+    "target": "http://localhost:8084",
+    "secure": false,
+    "logLevel": "debug"
+  },
+  "/api/delivery-runs": {
+    "target": "http://localhost:8084",
+    "secure": false,
+    "logLevel": "debug"
+  }
+}

@@ -1,29 +1,243 @@
-<div class="min-h-screen bg-[#FFF8F0] px-6 py-12">
+<div class="min-h-screen bg-[#FFF8F0] px-6 py-12 text-[#34251D]">
   <div class="mx-auto max-w-7xl">
-    <a routerLink="/welcome" class="font-semibold text-[#E97832]">
-      ← Home
-    </a>
+    <a routerLink="/welcome" class="font-semibold text-[#E97832]">← Home</a>
 
-    <p class="mt-10 text-sm font-bold uppercase tracking-widest text-[#E97832]">
-      FoodExpress
-    </p>
+    <p class="mt-10 text-sm font-bold uppercase tracking-widest text-[#E97832]">FoodExpress</p>
     <h1 class="mt-2 text-4xl font-black">Stel je maaltijdbox samen</h1>
     <p class="mt-4 text-[#78665B]">
-      Kies je favoriete recepten en selecteer een geschikt leverslot.
+      Kies tot {{ maxRecipes }} recepten, voor hoeveel personen, en wanneer we mogen leveren.
     </p>
 
-    <div class="mt-10 rounded-3xl border border-orange-100 bg-white p-8">
-      <span class="text-4xl">🛒</span>
-      <h2 class="mt-4 text-xl font-bold">Jouw bestelling begint hier</h2>
-      <p class="mt-2 text-[#78665B]">
-        Hier bouwen we straks het bestelformulier,
-        de voorraadcontrole en de keuze van het leverslot.
-      </p>
+    @if (order.placedOrder(); as placed) {
+      <!-- ============ BEVESTIGING ============ -->
+      <section class="mt-10 rounded-3xl border border-green-200 bg-white p-8 shadow-sm" data-testid="order-confirmation">
+        <span class="text-4xl">🎉</span>
+        <h2 class="mt-4 text-2xl font-black">Bedankt, je bestelling is bevestigd!</h2>
+        <p class="mt-2 text-[#78665B]">
+          Bestelling <strong>#{{ placed.id }}</strong> ·
+          <span class="rounded-full bg-green-100 px-2 py-0.5 text-xs font-bold text-green-800">{{ placed.status }}</span>
+        </p>
 
-      <a routerLink="/menu"
-        class="mt-6 inline-block rounded-xl bg-[#E97832] px-6 py-3 font-bold text-white hover:bg-[#C85B22]">
-        Bekijk het menu
-      </a>
-    </div>
+        <dl class="mt-6 grid gap-4 md:grid-cols-3">
+          <div class="rounded-2xl bg-[#FFF8F0] p-4">
+            <dt class="text-xs font-bold uppercase tracking-wider text-[#987763]">Recepten</dt>
+            <dd class="mt-2 space-y-1">
+              @for (line of placed.lines; track line.recipeId) {
+                <p class="font-semibold">{{ line.recipeName }}</p>
+              }
+              <p class="text-sm text-[#78665B]">voor {{ placed.persons }} personen</p>
+            </dd>
+          </div>
+          <div class="rounded-2xl bg-[#FFF8F0] p-4">
+            <dt class="text-xs font-bold uppercase tracking-wider text-[#987763]">Levering</dt>
+            <dd class="mt-2 font-semibold capitalize">{{ formatDate(placed.deliverySlot.date) }}</dd>
+            <dd class="text-sm text-[#78665B]">tussen {{ placed.deliverySlot.startTime }} en {{ placed.deliverySlot.endTime }}</dd>
+          </div>
+          <div class="rounded-2xl bg-[#FFF8F0] p-4">
+            <dt class="text-xs font-bold uppercase tracking-wider text-[#987763]">Adres</dt>
+            <dd class="mt-2 font-semibold">{{ placed.deliveryAddress }}</dd>
+          </div>
+        </dl>
+
+        <div class="mt-8 flex flex-wrap gap-4">
+          <a routerLink="/orders"
+            class="rounded-xl bg-[#E97832] px-6 py-3 font-bold text-white hover:bg-[#C85B22]">
+            Mijn bestellingen
+          </a>
+          <button type="button" (click)="order.startNewBox()"
+            class="rounded-xl border-2 border-[#E9D6C7] px-6 py-3 font-bold hover:border-[#E97832]">
+            Nog een box samenstellen
+          </button>
+        </div>
+      </section>
+    } @else {
+      <div class="mt-10 grid gap-8 lg:grid-cols-[1fr_360px]">
+
+        <!-- ============ LINKS: KEUZES ============ -->
+        <div class="space-y-8">
+
+          <!-- 1. RECEPTEN -->
+          <section class="rounded-3xl border border-orange-100 bg-white p-6">
+            <div class="flex items-baseline justify-between">
+              <h2 class="text-xl font-bold">1. Kies je recepten</h2>
+              <span class="text-sm font-semibold text-[#78665B]">{{ order.selectedCount() }} / {{ maxRecipes }}</span>
+            </div>
+
+            @if (recipes.loading()) {
+              <p class="mt-4 text-[#78665B]">Menu laden…</p>
+            } @else if (recipes.error()) {
+              <p class="mt-4 text-red-700">{{ recipes.error() }}</p>
+              <button type="button" (click)="recipes.loadWeekMenu()" class="mt-2 font-semibold text-[#E97832] underline">
+                Opnieuw proberen
+              </button>
+            } @else {
+              <div class="mt-4 grid gap-3 md:grid-cols-2">
+                @for (recipe of recipes.recipes(); track recipe.id) {
+                  @let selected = order.isSelected(recipe.id);
+                  <button type="button" (click)="order.toggleRecipe(recipe.id)"
+                    [disabled]="!selected && order.boxIsFull()"
+                    [attr.aria-pressed]="selected"
+                    [attr.data-testid]="'recipe-' + recipe.id"
+                    class="flex items-start gap-3 rounded-2xl border-2 p-4 text-left transition disabled:cursor-not-allowed disabled:opacity-40"
+                    [class]="selected ? 'border-[#E97832] bg-orange-50' : 'border-orange-100 hover:border-orange-300'">
+                    <span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 text-sm font-black"
+                      [class]="selected ? 'border-[#E97832] bg-[#E97832] text-white' : 'border-orange-200'">
+                      @if (selected) { ✓ }
+                    </span>
+                    <span>
+                      <span class="block font-bold">{{ recipe.name }}</span>
+                      <span class="mt-1 block text-sm text-[#78665B]">
+                        ⏱️ {{ recipe.prepTimeMinutes }} min
+                        @if (recipe.allergens.length > 0) { · {{ recipe.allergens.join(', ') }} }
+                      </span>
+                    </span>
+                  </button>
+                }
+              </div>
+              @if (order.boxIsFull()) {
+                <p class="mt-3 text-sm text-[#78665B]">Je box is vol. Haal een recept weg om een ander te kiezen.</p>
+              }
+            }
+          </section>
+
+          <!-- 2. PERSONEN -->
+          <section class="rounded-3xl border border-orange-100 bg-white p-6">
+            <h2 class="text-xl font-bold">2. Voor hoeveel personen?</h2>
+            <p class="mt-1 text-sm text-[#78665B]">Geldt voor elk recept in je box.</p>
+            <div class="mt-4 flex flex-wrap gap-2" role="radiogroup" aria-label="Aantal personen">
+              @for (n of personOptions; track n) {
+                <button type="button" role="radio" (click)="order.setPersons(n)"
+                  [attr.aria-checked]="order.persons() === n"
+                  [attr.data-testid]="'persons-' + n"
+                  class="h-12 w-12 rounded-xl border-2 font-bold transition"
+                  [class]="order.persons() === n ? 'border-[#E97832] bg-[#E97832] text-white' : 'border-orange-100 hover:border-[#E97832]'">
+                  {{ n }}
+                </button>
+              }
+            </div>
+          </section>
+
+          <!-- 3. LEVERSLOT -->
+          <section class="rounded-3xl border border-orange-100 bg-white p-6">
+            <h2 class="text-xl font-bold">3. Kies een leverslot</h2>
+
+            @if (order.slotsLoading() && order.slots().length === 0) {
+              <p class="mt-4 text-[#78665B]">Leverslots laden…</p>
+            } @else if (order.slotsError()) {
+              <p class="mt-4 text-red-700">{{ order.slotsError() }}</p>
+              <button type="button" (click)="order.loadSlots()" class="mt-2 font-semibold text-[#E97832] underline">
+                Opnieuw proberen
+              </button>
+            } @else if (slotDays().length === 0) {
+              <p class="mt-4 text-[#78665B]">Er zijn momenteel geen leverslots beschikbaar.</p>
+            } @else {
+              <div class="mt-4 space-y-4">
+                @for (day of slotDays(); track day.date) {
+                  <div>
+                    <p class="text-sm font-bold capitalize">{{ formatDate(day.date) }}</p>
+                    <div class="mt-2 flex flex-wrap gap-2">
+                      @for (slot of day.slots; track slot.id) {
+                        @let full = slot.available === 0;
+                        @let chosen = order.slotId() === slot.id;
+                        <button type="button" (click)="order.selectSlot(slot.id)" [disabled]="full"
+                          [attr.aria-pressed]="chosen"
+                          [attr.data-testid]="'slot-' + slot.id"
+                          class="rounded-xl border-2 px-4 py-2 text-left text-sm transition disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400"
+                          [class]="chosen ? 'border-[#E97832] bg-orange-50' : 'border-orange-100 hover:border-[#E97832]'">
+                          <span class="block font-bold">{{ slot.startTime }} – {{ slot.endTime }}</span>
+                          <span class="block text-xs">
+                            @if (full) { Volzet } @else { Nog {{ slot.available }} vrij }
+                          </span>
+                        </button>
+                      }
+                    </div>
+                  </div>
+                }
+              </div>
+            }
+          </section>
+
+          <!-- 4. ADRES -->
+          <section class="rounded-3xl border border-orange-100 bg-white p-6">
+            <h2 class="text-xl font-bold">4. Waar mogen we leveren?</h2>
+            <label for="address" class="mt-4 mb-2 block text-sm font-semibold">Leveradres</label>
+            <input id="address" type="text" [formControl]="address" autocomplete="street-address"
+              placeholder="Straat en nummer, postcode en gemeente"
+              class="w-full rounded-xl border border-orange-100 p-3 outline-none focus:border-[#E97832]">
+            @if (address.touched && address.invalid) {
+              <p class="mt-1 text-sm text-red-600">Vul een volledig adres in (minstens 5 tekens).</p>
+            }
+          </section>
+        </div>
+
+        <!-- ============ RECHTS: SAMENVATTING ============ -->
+        <aside class="h-fit rounded-3xl border border-orange-100 bg-white p-6 shadow-sm lg:sticky lg:top-6">
+          <h2 class="text-xl font-bold">Jouw box</h2>
+
+          @if (selectedRecipes().length === 0) {
+            <p class="mt-4 text-sm text-[#78665B]">Nog geen recepten gekozen.</p>
+          } @else {
+            <ul class="mt-4 space-y-2">
+              @for (recipe of selectedRecipes(); track recipe.id) {
+                <li class="flex items-center justify-between gap-2 text-sm">
+                  <span class="font-semibold">{{ recipe.name }}</span>
+                  <button type="button" (click)="order.toggleRecipe(recipe.id)"
+                    class="text-[#987763] hover:text-red-600" [attr.aria-label]="'Verwijder ' + recipe.name">✕</button>
+                </li>
+              }
+            </ul>
+          }
+
+          <dl class="mt-6 space-y-2 border-t border-orange-100 pt-4 text-sm">
+            <div class="flex justify-between">
+              <dt class="text-[#78665B]">Personen</dt>
+              <dd class="font-semibold">{{ order.persons() }}</dd>
+            </div>
+            <div class="flex justify-between">
+              <dt class="text-[#78665B]">Maaltijden</dt>
+              <dd class="font-semibold">{{ order.selectedCount() * order.persons() }}</dd>
+            </div>
+            <div class="flex justify-between gap-4">
+              <dt class="text-[#78665B]">Levering</dt>
+              <dd class="text-right font-semibold">
+                @if (order.selectedSlot(); as slot) {
+                  <span class="capitalize">{{ formatDate(slot.date) }}</span><br>{{ slot.startTime }} – {{ slot.endTime }}
+                } @else {
+                  <span class="text-[#987763]">nog niet gekozen</span>
+                }
+              </dd>
+            </div>
+          </dl>
+
+          @if (order.submitError(); as error) {
+            <div class="mt-6 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert" data-testid="order-error">
+              <p class="font-bold">{{ errorTitle() }}</p>
+              <p class="mt-1">{{ error.message }}</p>
+              @if (error.details.length > 0) {
+                <ul class="mt-2 list-disc space-y-1 pl-5">
+                  @for (detail of error.details; track detail) {
+                    <li>{{ detail }}</li>
+                  }
+                </ul>
+              }
+              @if (error.code === 'INSUFFICIENT_STOCK') {
+                <p class="mt-2">Kies minder personen of een ander recept.</p>
+              }
+              @if (error.code === 'SLOT_FULL' || error.code === 'SLOT_NOT_FOUND') {
+                <p class="mt-2">Kies hierboven een ander leverslot.</p>
+              }
+            </div>
+          }
+
+          <button type="button" (click)="submit()" [disabled]="!order.readyToOrder()" data-testid="place-order"
+            class="mt-6 w-full rounded-xl bg-[#E97832] p-3 font-bold text-white transition hover:bg-[#C85B22] disabled:cursor-not-allowed disabled:opacity-50">
+            @if (order.submitting()) { Bezig met bestellen… } @else { Bestellen }
+          </button>
+          @if (!order.readyToOrder() && !order.submitting()) {
+            <p class="mt-2 text-center text-xs text-[#987763]">Kies minstens één recept en een leverslot.</p>
+          }
+        </aside>
+      </div>
+    }
   </div>
 </div>

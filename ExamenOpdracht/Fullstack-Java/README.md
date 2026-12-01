@@ -2,16 +2,15 @@
 
 Backend (Spring Boot 4.0.8, Spring Cloud 2025.1.3, Java 21) voor een dienst die wekelijkse maaltijdboxen samenstelt en levert, met een eigen Angular-frontend als afnemer.
 
-> **Status:** week 8, analyse. Er is nog geen code; dit document is het plan.
-> Beslissingen en hun reden staan in [BESLISSINGEN.md](BESLISSINGEN.md).
+> **Status:** US1 (weekmenu) werkt van frontend tot recipe-service. Dit document is het plan;
+> de beslissingen en hun reden staan in [SpringCloud-Backend/BESLISSINGEN.md](SpringCloud-Backend/BESLISSINGEN.md).
 
 ```
-examenopdracht/
+Fullstack-Java/
 ├── architectuur/workspace.dsl   <- Structurizr-model (bron van alle diagrammen)
-├── frontend/                    <- Angular-applicatie
-├── backend/                     <- Spring Cloud-backend (multi-module)
-├── README.md                    <- dit plan
-└── BESLISSINGEN.md
+├── Angular-Frontend/            <- Angular-applicatie
+├── SpringCloud-Backend/         <- Spring Cloud-backend (multi-module, met BESLISSINGEN.md)
+└── README.md                    <- dit plan
 ```
 
 ---
@@ -56,7 +55,7 @@ Er is **geen customer-service**. Een klant is in deze case niet meer dan een id 
 
 | Gedupliceerd in `Order` | Reden |
 |---|---|
-| `customerId` (uit header `X-User-Id`) | Is de sleutel om "mijn bestellingen" op te halen |
+| `customerId` (uit header `X-User`) | Is de sleutel om "mijn bestellingen" op te halen |
 | `customerName`, `deliveryAddress` (snapshot op moment van bestellen) | Een bestelling moet later nog kloppen, ook als een adres wijzigt. Delivery krijgt het adres via het event, niet via een call. |
 | `recipeName` in `OrderLine` (snapshot) | De bestellijst moet tonen wat er besteld is, ook als het recept volgende week verdwijnt, en zonder dat een call naar recipe-service nodig is |
 
@@ -93,10 +92,10 @@ Het event `order.confirmed` bevat alles wat consumers nodig hebben (orderId, kla
 3. Volledig **synchroon** en zonder andere services: een leesvraag heeft het antwoord direct nodig en er is niets om op te wachten.
 
 ### US2: Een box samenstellen en bestellen
-1. Klant plaatst de bestelling in de frontend → gateway → order-service: `POST /api/orders` (recepten, aantal personen, leverslot). Klant en rol komen uit de headers.
+1. Klant plaatst de bestelling in de frontend → gateway → order-service: `POST /api/orders` (recepten, aantal personen, leverslot). Klant en rol komen uit de headers `X-User` en `X-Role`.
 2. order-service haalt per recept de ingrediënten op bij recipe-service. **Sync (Feign)**: zonder die lijst weet hij niet wat er nodig is. Onbekend recept → 404.
-3. order-service rekent de totalen uit (hoeveelheid × personen / basisaantal) en vraagt aan inventory-service: `POST /internal/stock/check`. **Sync (Feign)**: zonder antwoord kan de bestelling niet aanvaard worden. Te weinig → **409** `INSUFFICIENT_STOCK` met de ontbrekende ingrediënten.
-4. order-service vraagt aan delivery-service: `GET /internal/delivery-slots/{id}`. **Sync (Feign)**. Slot vol of onbekend → **409** `SLOT_FULL`.
+3. order-service rekent de totalen uit (hoeveelheid **per persoon** × aantal personen; recipe-service bewaart de hoeveelheid al per persoon) en vraagt aan inventory-service: `POST /internal/stock/check`. **Sync (Feign)**: zonder antwoord kan de bestelling niet aanvaard worden. Te weinig → **409** `INSUFFICIENT_STOCK` met de ontbrekende ingrediënten.
+4. order-service vraagt aan delivery-service: `GET /internal/delivery-slots/{id}`. **Sync (Feign)**. Onbekend slot → **404** `SLOT_NOT_FOUND`, slot vol → **409** `SLOT_FULL`.
 5. Slagen beide checks: order wordt opgeslagen als `CONFIRMED`, antwoord **201** met de order.
 6. Pas dan publiceert order-service `order.confirmed` **async**. Drie consumers pikken het op:
    - inventory-service reserveert de ingrediënten (`StockReservation`) en trekt ze af van de voorraad.
@@ -105,7 +104,7 @@ Het event `order.confirmed` bevat alles wat consumers nodig hebben (orderId, kla
 7. Ligt één van de drie plat, dan slaagt de bestelling toch. De consument verwerkt het bericht zodra hij terug is (durable queue).
 
 ### US3: Mijn bestellingen volgen
-1. Frontend → gateway → order-service: `GET /api/orders` (gefilterd op `X-User-Id`) en `GET /api/orders/{id}`.
+1. Frontend → gateway → order-service: `GET /api/orders` (gefilterd op `X-User`) en `GET /api/orders/{id}`.
 2. order-service leest uit zijn eigen database. **Sync, geen andere services.**
 3. De status blijft actueel omdat order-service zelf `delivery.started` en `order.delivered` consumeert (**async**) en zijn eigen status bijwerkt. Hij hoeft dus nooit bij delivery-service te vragen waar een bestelling staat.
 
@@ -133,9 +132,12 @@ Het event `order.confirmed` bevat alles wat consumers nodig hebben (orderId, kla
 
 ---
 
-## 4. API-paden (eerste schets)
+## 4. API-paden
 
-Alles via de gateway op `http://localhost:8080`. Headers: `X-User-Id`, `X-User-Role` (`KLANT` | `MEDEWERKER` | `CHAUFFEUR`).
+> Het volledige, bevroren contract (body's, responses, foutcodes) staat in
+> [`SpringCloud-Backend/openapi.yaml`](SpringCloud-Backend/openapi.yaml). Bij twijfel geldt de spec, niet deze tabel.
+
+Alles via de gateway op `http://localhost:8080`. Headers: `X-User` (gebruikersnaam), `X-Role` (`KLANT` | `MEDEWERKER` | `CHAUFFEUR`). De frontend zet ze via de `authInterceptor`.
 
 | Service | Methode + pad | Rol | Doel | Succes |
 |---|---|---|---|---|
@@ -172,14 +174,17 @@ Alles via de gateway op `http://localhost:8080`. Headers: `X-User-Id`, `X-User-R
 
 ```json
 {
+  "status": 409,
   "code": "INSUFFICIENT_STOCK",
   "message": "Onvoldoende voorraad voor: arborio (nodig 600 g, beschikbaar 450 g)",
-  "timestamp": "2026-11-17T10:15:30Z",
-  "path": "/api/orders"
+  "details": [],
+  "timestamp": "2026-11-17T10:15:30Z"
 }
 ```
 
-Foutcodes: `VALIDATION_ERROR`, `NOT_FOUND`, `FORBIDDEN`, `INSUFFICIENT_STOCK`, `SLOT_FULL`, `ORDER_NOT_CANCELLABLE`, `SERVICE_UNAVAILABLE`.
+`details` bevat bij een 400 de veldfouten (bv. `"name: must not be blank"`), anders is het leeg.
+
+Foutcodes: `VALIDATION_FAILED`, `INVALID_BODY`, `INVALID_PARAMETER`, `INVALID_WEEK`, `NOT_FOUND`, `RECIPE_NOT_FOUND`, `FORBIDDEN`, `CONFLICT`, `INSUFFICIENT_STOCK`, `SLOT_FULL`, `ORDER_NOT_CANCELLABLE`, `SERVICE_UNAVAILABLE`.
 
 ---
 
@@ -200,7 +205,26 @@ Foutcodes: `VALIDATION_ERROR`, `NOT_FOUND`, `FORBIDDEN`, `INSUFFICIENT_STOCK`, `
 
 ## 6. Opstarten
 
-*Wordt aangevuld in week 14.* Doel: `docker compose up -d` vanuit `backend/` brengt alles omhoog; Swagger UI via de gateway.
+Huidige toestand (vóór de gateway):
+
+```bash
+# Backend
+cd SpringCloud-Backend
+docker compose up -d                      # de databases
+mvn -pl recipe-service spring-boot:run    # recipe-service op 8081
+
+# Frontend (andere terminal)
+cd Angular-Frontend
+npm start                                 # http://localhost:4200, /api wordt geproxied naar 8081
+# of zonder backend:  npm run mock  +  npm run start:mock
+```
+
+De frontend roept altijd het relatieve pad `/api/...` aan. De Angular dev-server stuurt dat via
+`proxy.conf.json` door naar de juiste service, dus de browser ziet maar één origin en er is geen CORS
+nodig. Vanaf week 12 wijzen alle paden in `proxy.conf.json` naar de gateway (8080) en regelt de
+gateway CORS voor de productie-build.
+
+Doel week 14: `docker compose up -d` vanuit `SpringCloud-Backend/` brengt alles omhoog; Swagger UI via de gateway.
 
 ## 7. Weekplanning
 

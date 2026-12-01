@@ -66,7 +66,12 @@
               "buildTarget": "Angular-Frontend:build:production"
             },
             "development": {
-              "buildTarget": "Angular-Frontend:build:development"
+              "buildTarget": "Angular-Frontend:build:development",
+              "proxyConfig": "proxy.conf.json"
+            },
+            "mock": {
+              "buildTarget": "Angular-Frontend:build:development",
+              "proxyConfig": "proxy.mock.conf.json"
             }
           },
           "defaultConfiguration": "development"

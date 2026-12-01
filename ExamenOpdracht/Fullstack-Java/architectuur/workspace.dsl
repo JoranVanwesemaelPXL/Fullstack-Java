@@ -7,7 +7,7 @@ workspace "Maaltijdboxenaanhuis" "Plan van aanpak - architectuur (week 8)" {
 
         maaltijdboxen = softwareSystem "Maaltijdboxenaanhuis" "Stelt wekelijkse maaltijdboxen samen en levert ze" {
 
-            frontend = container "Angular frontend" "AuthService bewaart rol + gebruiker; stuurt X-User-Id en X-User-Role mee" "Angular, :4200" "Frontend"
+            frontend = container "Angular frontend" "AuthService bewaart rol + gebruiker; authInterceptor stuurt X-User en X-Role mee" "Angular, :4200" "Frontend"
 
             gateway = container "gateway" "Enig toegangspunt, routering, CORS, aggregatie Swagger UI. Onbekend pad = 404" "Spring Cloud Gateway, :8080" "Infra-service"
 
@@ -37,13 +37,13 @@ workspace "Maaltijdboxenaanhuis" "Plan van aanpak - architectuur (week 8)" {
 
         # --- Frontend -> gateway -> services (REST, synchroon)
         frontend -> gateway "Alle calls via /api/**" "HTTPS/JSON"
-        gateway -> recipeService       "/api/recipes/**"                       "REST"
+        gateway -> recipeService       "/api/recipes/**, /api/ingredients/**"  "REST"
         gateway -> orderService        "/api/orders/**"                        "REST"
         gateway -> inventoryService    "/api/stock/**"                         "REST"
         gateway -> deliveryService     "/api/delivery-slots/**, /api/delivery-runs/**" "REST"
 
         # --- Synchrone service-naar-service calls (Feign + Resilience4j)
-        orderService -> recipeService    "Haalt receptdetails + ingredienten op"      "Feign (sync)"
+        orderService -> recipeService    "Haalt receptdetails + ingredienten op (GET /internal/recipes/{id})" "Feign (sync)"
         orderService -> inventoryService "Controleert voorraad (POST /internal/stock/check)" "Feign (sync)"
         orderService -> deliveryService  "Controleert leverslot (GET /internal/delivery-slots/{id})" "Feign (sync)"
 
@@ -94,10 +94,10 @@ workspace "Maaltijdboxenaanhuis" "Plan van aanpak - architectuur (week 8)" {
         dynamic maaltijdboxen "US2-bestellen" "US2 - Een box samenstellen en bestellen" {
             frontend     -> gateway          "1. POST /api/orders"
             gateway      -> orderService     "2. Route naar order-service"
-            orderService -> recipeService    "3. Receptdetails + ingredienten (sync)"
+            orderService -> recipeService    "3. Receptdetails + ingredienten (sync) - onbekend = 404"
             orderService -> inventoryService "4. Voorraad controleren (sync) - tekort = 409"
-            orderService -> deliveryService  "5. Leverslot controleren (sync) - vol = 409"
-            orderService -> orderDb          "6. Order opslaan als CONFIRMED"
+            orderService -> deliveryService  "5. Leverslot controleren (sync) - onbekend = 404, vol = 409"
+            orderService -> orderDb          "6. Order opslaan als CONFIRMED, 201 naar de klant"
             orderService -> broker           "7. Publiceer order.confirmed (async)"
             broker       -> inventoryService "8a. Voorraad reserveren"
             broker       -> deliveryService  "8b. Levering inplannen"

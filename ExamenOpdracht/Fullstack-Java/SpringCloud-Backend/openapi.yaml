@@ -1,0 +1,717 @@
+openapi: 3.0.3
+info:
+  title: FoodExpress – maaltijdboxen API
+  version: 1.0.0
+  description: |
+    Het contract tussen de Angular-frontend en de Spring Cloud-backend.
+
+    **Authenticatie.** Er is geen echt inlogsysteem. De frontend stuurt bij elk request
+    `X-User` (gebruikersnaam) en `X-Role` (`KLANT` | `MEDEWERKER` | `CHAUFFEUR`) mee.
+    Een verkeerde of ontbrekende rol geeft **403**.
+
+    **Statuscodes.** 200 ophalen/wijzigen · 201 aanmaken · 204 verwijderen ·
+    400 ongeldige body/parameter · 403 verkeerde rol · 404 bestaat niet ·
+    409 voorraad/slot/status laat het niet toe · 503 een nodige service is onbereikbaar.
+
+    **Fouten** hebben altijd de vorm van `ApiError`.
+
+    Interne endpoints (`/internal/**`, service-naar-service via Feign) staan hier bewust niet in:
+    de gateway geeft ze niet door, dus ze horen niet bij het contract met de frontend.
+servers:
+  - url: http://localhost:8080
+    description: API-gateway (vanaf week 12)
+  - url: http://localhost:4200
+    description: Angular dev-server met proxy (tijdens ontwikkeling)
+tags:
+  - name: recipes
+    description: recipe-service – weekmenu (US1)
+  - name: ingredients
+    description: recipe-service – ingrediëntencatalogus
+  - name: delivery-slots
+    description: delivery-service – leverslots (US2)
+  - name: orders
+    description: order-service – bestellen, volgen, annuleren (US2, US3, US6)
+  - name: stock
+    description: inventory-service – voorraad (US4)
+  - name: delivery-runs
+    description: delivery-service – leverrondes (US5)
+
+paths:
+  # ---------------------------------------------------------------- recipes (US1)
+  /api/recipes:
+    get:
+      tags: [recipes]
+      summary: Het weekmenu (US1)
+      description: Zonder `week` krijg je het menu van de huidige ISO-week. Gesorteerd op naam.
+      operationId: getWeekMenu
+      parameters:
+        - $ref: '#/components/parameters/Week'
+      responses:
+        '200':
+          description: De recepten van die week (kan leeg zijn)
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Recipe' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    post:
+      tags: [recipes]
+      summary: Recept aanmaken (MEDEWERKER)
+      operationId: createRecipe
+      parameters:
+        - $ref: '#/components/parameters/XUser'
+        - $ref: '#/components/parameters/XRole'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecipeRequest' }
+      responses:
+        '201':
+          description: Aangemaakt; `Location` wijst naar het nieuwe recept
+          headers:
+            Location: { schema: { type: string, format: uri } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Recipe' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/recipes/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [recipes]
+      summary: Eén recept met ingrediënten
+      operationId: getRecipe
+      responses:
+        '200':
+          description: Het recept
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Recipe' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [recipes]
+      summary: Recept wijzigen (MEDEWERKER)
+      operationId: updateRecipe
+      parameters:
+        - $ref: '#/components/parameters/XUser'
+        - $ref: '#/components/parameters/XRole'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecipeRequest' }
+      responses:
+        '200':
+          description: Gewijzigd
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Recipe' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [recipes]
+      summary: Recept verwijderen (MEDEWERKER)
+      operationId: deleteRecipe
+      parameters:
+        - $ref: '#/components/parameters/XUser'
+        - $ref: '#/components/parameters/XRole'
+      responses:
+        '204': { description: Verwijderd }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---------------------------------------------------------------- ingredients
+  /api/ingredients:
+    get:
+      tags: [ingredients]
+      summary: De ingrediëntencatalogus, gesorteerd op naam
+      operationId: getIngredients
+      responses:
+        '200':
+          description: Alle ingrediënten
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Ingredient' }
+    post:
+      tags: [ingredients]
+      summary: Ingrediënt aanmaken (MEDEWERKER)
+      operationId: createIngredient
+      parameters:
+        - $ref: '#/components/parameters/XUser'
+        - $ref: '#/components/parameters/XRole'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IngredientRequest' }
+      responses:
+        '201':
+          description: Aangemaakt
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ingredient' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/ingredients/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [ingredients]
+      summary: Eén ingrediënt
+      operationId: getIngredient
+      responses:
+        '200':
+          description: Het ingrediënt
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ingredient' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [ingredients]
+      summary: Ingrediënt verwijderen (MEDEWERKER); 409 als het nog in een recept zit
+      operationId: deleteIngredient
+      parameters:
+        - $ref: '#/components/parameters/XUser'
+        - $ref: '#/components/parameters/XRole'
+      responses:
+        '204': { description: Verwijderd }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  # ---------------------------------------------------------------- delivery-slots (US2)
+  /api/delivery-slots:
+    get:
+      tags: [delivery-slots]
+      summary: Leverslots met vrije plaatsen (US2)
+      description: |
+        Zonder `date` krijg je de slots van vandaag t.e.m. 7 dagen later, gesorteerd op datum en beginuur.
+        Volle slots worden ook teruggegeven (`available: 0`) zodat de frontend ze als "volzet" kan tonen.
+      operationId: getDeliverySlots
+      parameters:
+        - name: date
+          in: query
+          required: false
+          schema: { type: string, format: date, example: '2026-12-03' }
+      responses:
+        '200':
+          description: De leverslots
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/DeliverySlot' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  # ---------------------------------------------------------------- orders (US2, US3, US6)
+  /api/orders:
+    post:
+      tags: [orders]
+      summary: Een box bestellen (US2, KLANT)
+      description: |
+        order-service controleert **synchroon** (Feign):
+        1. de recepten bij recipe-service (onbekend → 404 `RECIPE_NOT_FOUND`);
+        2. de voorraad bij inventory-service, nodig = hoeveelheid per persoon × `persons`
+           (te weinig → 409 `INSUFFICIENT_STOCK`, met per tekort een regel in `details`);
+        3. het leverslot bij delivery-service (onbekend → 404 `SLOT_NOT_FOUND`, vol → 409 `SLOT_FULL`).
+
+        Slaagt alles, dan wordt de bestelling bewaard als `CONFIRMED` en volgt 201.
+        Reserveren, inplannen en verwittigen gebeuren daarna **asynchroon** (`order.confirmed`)
+        en kunnen de bestelling niet meer doen mislukken.
+        Is een service die nodig is voor de controle onbereikbaar → 503 `SERVICE_UNAVAILABLE`.
+      operationId: createOrder
+      parameters:
+        - $ref: '#/components/parameters/XUser'
+        - $ref: '#/components/parameters/XRole'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateOrderRequest' }
+      responses:
+        '201':
+          description: Bestelling geplaatst en bevestigd
+          headers:
+            Location: { schema: { type: string, format: uri } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Onvoldoende voorraad of slot vol
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              examples:
+                voorraad:
+                  value:
+                    status: 409
+                    code: INSUFFICIENT_STOCK
+                    message: Onvoldoende voorraad voor deze bestelling.
+                    details: ['arborio: nodig 360 g, beschikbaar 200 g']
+                    timestamp: '2026-12-01T14:00:00Z'
+                slot:
+                  value:
+                    status: 409
+                    code: SLOT_FULL
+                    message: Dit leverslot is volzet. Kies een ander moment.
+                    details: []
+                    timestamp: '2026-12-01T14:00:00Z'
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    get:
+      tags: [orders]
+      summary: Mijn bestellingen (US3, KLANT)
+      description: Enkel de bestellingen van `X-User`, nieuwste eerst.
+      operationId: getMyOrders
+      parameters:
+        - $ref: '#/components/parameters/XUser'
+        - $ref: '#/components/parameters/XRole'
+      responses:
+        '200':
+          description: De bestellingen van de klant
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Order' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/orders/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [orders]
+      summary: Eén eigen bestelling (US3, KLANT)
+      description: Een bestelling van een andere klant geeft 404 (we verklappen niet dat ze bestaat).
+      operationId: getOrder
+      parameters:
+        - $ref: '#/components/parameters/XUser'
+        - $ref: '#/components/parameters/XRole'
+      responses:
+        '200':
+          description: De bestelling
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/orders/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [orders]
+      summary: Bestelling annuleren (US6, KLANT)
+      description: |
+        Enkel zolang de status `PLACED` of `CONFIRMED` is, anders 409 `ORDER_NOT_CANCELLABLE`.
+        Vrijgeven van voorraad en slot gebeurt asynchroon (`order.cancelled`).
+      operationId: cancelOrder
+      parameters:
+        - $ref: '#/components/parameters/XUser'
+        - $ref: '#/components/parameters/XRole'
+      responses:
+        '200':
+          description: Geannuleerd
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  # ---------------------------------------------------------------- stock (US4)
+  /api/stock:
+    get:
+      tags: [stock]
+      summary: Voorraad bekijken (US4, MEDEWERKER)
+      operationId: getStock
+      parameters:
+        - $ref: '#/components/parameters/XUser'
+        - $ref: '#/components/parameters/XRole'
+        - name: lowOnly
+          in: query
+          required: false
+          description: Enkel ingrediënten onder hun drempel
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: De voorraad, gesorteerd op naam
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/StockItem' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/stock/{ingredientId}/replenish:
+    parameters:
+      - name: ingredientId
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    patch:
+      tags: [stock]
+      summary: Voorraad aanvullen (US4, MEDEWERKER)
+      operationId: replenishStock
+      parameters:
+        - $ref: '#/components/parameters/XUser'
+        - $ref: '#/components/parameters/XRole'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReplenishRequest' }
+      responses:
+        '200':
+          description: De nieuwe voorraad
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StockItem' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---------------------------------------------------------------- delivery-runs (US5)
+  /api/delivery-runs:
+    get:
+      tags: [delivery-runs]
+      summary: Mijn ritten (US5, CHAUFFEUR)
+      description: De ritten van `X-User` op `date` (standaard vandaag).
+      operationId: getMyDeliveryRuns
+      parameters:
+        - $ref: '#/components/parameters/XUser'
+        - $ref: '#/components/parameters/XRole'
+        - name: date
+          in: query
+          required: false
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: De ritten met hun stops
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/DeliveryRun' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/delivery-runs/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [delivery-runs]
+      summary: Eén rit met zijn stops (US5, CHAUFFEUR)
+      operationId: getDeliveryRun
+      parameters:
+        - $ref: '#/components/parameters/XUser'
+        - $ref: '#/components/parameters/XRole'
+      responses:
+        '200':
+          description: De rit
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeliveryRun' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/delivery-runs/{id}/start:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [delivery-runs]
+      summary: Rit starten (US5, CHAUFFEUR) → publiceert delivery.started
+      operationId: startDeliveryRun
+      parameters:
+        - $ref: '#/components/parameters/XUser'
+        - $ref: '#/components/parameters/XRole'
+      responses:
+        '200':
+          description: De rit, nu `IN_PROGRESS`
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeliveryRun' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/delivery-runs/{id}/orders/{orderId}/delivered:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - name: orderId
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    patch:
+      tags: [delivery-runs]
+      summary: Stop afvinken als geleverd (US5, CHAUFFEUR) → publiceert order.delivered
+      operationId: markDelivered
+      parameters:
+        - $ref: '#/components/parameters/XUser'
+        - $ref: '#/components/parameters/XRole'
+      responses:
+        '200':
+          description: De rit met de bijgewerkte stop
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeliveryRun' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+components:
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    Week:
+      name: week
+      in: query
+      required: false
+      description: ISO-week, bv. 2026-W49. Standaard de huidige week.
+      schema: { type: string, pattern: '^\d{4}-W\d{2}$', example: 2026-W49 }
+    XUser:
+      name: X-User
+      in: header
+      required: true
+      description: Gebruikersnaam, gezet door de authInterceptor van de frontend
+      schema: { type: string, example: jan }
+    XRole:
+      name: X-Role
+      in: header
+      required: true
+      schema: { $ref: '#/components/schemas/Role' }
+
+  responses:
+    BadRequest:
+      description: Ongeldige body of parameter (`VALIDATION_FAILED`, `INVALID_BODY`, `INVALID_PARAMETER`, `INVALID_WEEK`, ...)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+          example:
+            status: 400
+            code: VALIDATION_FAILED
+            message: De gegevens zijn ongeldig.
+            details: ['deliveryAddress: must not be blank', 'recipeIds: size must be between 1 and 5']
+            timestamp: '2026-12-01T14:00:00Z'
+    Forbidden:
+      description: Verkeerde of ontbrekende rol (`FORBIDDEN`)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    NotFound:
+      description: Bestaat niet (`NOT_FOUND`, `RECIPE_NOT_FOUND`, `SLOT_NOT_FOUND`, `ORDER_NOT_FOUND`, ...)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Conflict:
+      description: Botst met de huidige toestand (`CONFLICT`, `INGREDIENT_EXISTS`, `ORDER_NOT_CANCELLABLE`, ...)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    ServiceUnavailable:
+      description: Een service die nodig is om te antwoorden is onbereikbaar (`SERVICE_UNAVAILABLE`)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+
+  schemas:
+    Role:
+      type: string
+      enum: [KLANT, MEDEWERKER, CHAUFFEUR]
+
+    ApiError:
+      type: object
+      required: [status, code, message, details, timestamp]
+      properties:
+        status: { type: integer, example: 404 }
+        code: { type: string, example: RECIPE_NOT_FOUND }
+        message: { type: string, example: Recept 99 bestaat niet. }
+        details:
+          type: array
+          description: Veldfouten bij 400, tekorten bij INSUFFICIENT_STOCK, anders leeg
+          items: { type: string }
+        timestamp: { type: string, format: date-time }
+
+    Allergen:
+      type: string
+      description: Een van de 14 EU-allergenen, in kleine letters
+      enum: [gluten, schaaldieren, ei, vis, pinda, soja, melk, noten, selderij, mosterd, sesam, sulfiet, lupine, weekdieren]
+
+    # --- recipe-service
+    Recipe:
+      type: object
+      required: [id, name, description, prepTimeMinutes, servings, allergens, ingredients, imageUrl, week]
+      properties:
+        id: { type: integer, format: int64, example: 1 }
+        name: { type: string, example: Romige champignonrisotto }
+        description: { type: string, nullable: true }
+        prepTimeMinutes: { type: integer, example: 35 }
+        servings: { type: integer, description: Standaard aantal personen, example: 2 }
+        allergens:
+          type: array
+          description: Afgeleid uit de ingrediënten, alfabetisch
+          items: { $ref: '#/components/schemas/Allergen' }
+        ingredients:
+          type: array
+          items: { $ref: '#/components/schemas/RecipeIngredient' }
+        imageUrl: { type: string, nullable: true }
+        week: { type: string, example: 2026-W49 }
+    RecipeIngredient:
+      type: object
+      required: [ingredientId, name, quantity, unit]
+      properties:
+        ingredientId: { type: integer, format: int64 }
+        name: { type: string, example: arborio }
+        quantity: { type: number, description: Hoeveelheid PER PERSOON, example: 90 }
+        unit: { type: string, example: g }
+    RecipeRequest:
+      type: object
+      required: [name, prepTimeMinutes, servings, week, ingredients]
+      properties:
+        name: { type: string, maxLength: 150 }
+        description: { type: string, maxLength: 1000 }
+        prepTimeMinutes: { type: integer, minimum: 1 }
+        servings: { type: integer, minimum: 1, maximum: 12 }
+        week: { type: string, pattern: '^\d{4}-W\d{2}$' }
+        imageUrl: { type: string, maxLength: 500 }
+        ingredients:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [ingredientId, quantityPerPerson]
+            properties:
+              ingredientId: { type: integer, format: int64 }
+              quantityPerPerson: { type: number, exclusiveMinimum: true, minimum: 0 }
+    Ingredient:
+      type: object
+      required: [id, name, unit, allergens]
+      properties:
+        id: { type: integer, format: int64, description: Ook de sleutel van de voorraad in inventory-service }
+        name: { type: string }
+        unit: { type: string, example: g }
+        allergens:
+          type: array
+          items: { $ref: '#/components/schemas/Allergen' }
+    IngredientRequest:
+      type: object
+      required: [name, unit]
+      properties:
+        name: { type: string, maxLength: 100 }
+        unit: { type: string, maxLength: 20 }
+        allergens:
+          type: array
+          items: { $ref: '#/components/schemas/Allergen' }
+
+    # --- delivery-service
+    DeliverySlot:
+      type: object
+      required: [id, date, startTime, endTime, capacity, available]
+      properties:
+        id: { type: integer, format: int64, example: 4 }
+        date: { type: string, format: date, example: '2026-12-03' }
+        startTime: { type: string, pattern: '^\d{2}:\d{2}$', example: '17:00' }
+        endTime: { type: string, pattern: '^\d{2}:\d{2}$', example: '19:00' }
+        capacity: { type: integer, example: 10 }
+        available: { type: integer, description: Vrije plaatsen (0 = volzet), example: 3 }
+    DeliveryRun:
+      type: object
+      required: [id, date, startTime, endTime, driver, status, stops]
+      properties:
+        id: { type: integer, format: int64 }
+        date: { type: string, format: date }
+        startTime: { type: string, example: '17:00' }
+        endTime: { type: string, example: '19:00' }
+        driver: { type: string, example: piet }
+        status: { type: string, enum: [PLANNED, IN_PROGRESS, COMPLETED] }
+        stops:
+          type: array
+          items:
+            type: object
+            required: [orderId, customer, deliveryAddress, status]
+            properties:
+              orderId: { type: integer, format: int64 }
+              customer: { type: string }
+              deliveryAddress: { type: string }
+              status: { type: string, enum: [PLANNED, DELIVERED] }
+
+    # --- order-service
+    OrderStatus:
+      type: string
+      enum: [PLACED, CONFIRMED, IN_DELIVERY, DELIVERED, CANCELLED]
+    CreateOrderRequest:
+      type: object
+      required: [recipeIds, persons, deliverySlotId, deliveryAddress]
+      properties:
+        recipeIds:
+          type: array
+          minItems: 1
+          maxItems: 5
+          uniqueItems: true
+          items: { type: integer, format: int64 }
+          example: [1, 3, 6]
+        persons:
+          type: integer
+          minimum: 1
+          maximum: 6
+          description: Aantal personen voor de hele box (geldt voor elk recept)
+          example: 2
+        deliverySlotId: { type: integer, format: int64, example: 4 }
+        deliveryAddress: { type: string, minLength: 5, maxLength: 200, example: 'Elfde-Liniestraat 24, 3500 Hasselt' }
+    Order:
+      type: object
+      required: [id, customer, status, persons, deliveryAddress, deliverySlot, lines, createdAt]
+      properties:
+        id: { type: integer, format: int64, example: 12 }
+        customer: { type: string, description: De X-User die bestelde, example: jan }
+        status: { $ref: '#/components/schemas/OrderStatus' }
+        persons: { type: integer, example: 2 }
+        deliveryAddress: { type: string }
+        deliverySlot:
+          type: object
+          description: Kopie van het slot op het moment van bestellen (geen call naar delivery-service nodig om te tonen)
+          required: [id, date, startTime, endTime]
+          properties:
+            id: { type: integer, format: int64 }
+            date: { type: string, format: date }
+            startTime: { type: string, example: '17:00' }
+            endTime: { type: string, example: '19:00' }
+        lines:
+          type: array
+          items:
+            type: object
+            required: [recipeId, recipeName]
+            properties:
+              recipeId: { type: integer, format: int64 }
+              recipeName: { type: string, description: Kopie van de naam op het moment van bestellen }
+        createdAt: { type: string, format: date-time }
+
+    # --- inventory-service
+    StockItem:
+      type: object
+      required: [ingredientId, name, unit, quantity, threshold, low]
+      properties:
+        ingredientId: { type: integer, format: int64 }
+        name: { type: string, description: Kopie van de naam uit recipe-service }
+        unit: { type: string }
+        quantity: { type: number, description: Beschikbaar (na reservaties) }
+        threshold: { type: number, description: Onder deze hoeveelheid is het ingrediënt "bijna op" }
+        low: { type: boolean }
+    ReplenishRequest:
+      type: object
+      required: [quantity]
+      properties:
+        quantity: { type: number, exclusiveMinimum: true, minimum: 0, example: 5000 }
