@@ -32,7 +32,7 @@
         <module>notification-service</module>
 
         <!-- Week 11 -->
-        <!-- <module>discovery-service</module> -->
+         <module>discovery-service</module>
 
         <!-- Week 12 -->
         <!-- <module>config-service</module> -->
