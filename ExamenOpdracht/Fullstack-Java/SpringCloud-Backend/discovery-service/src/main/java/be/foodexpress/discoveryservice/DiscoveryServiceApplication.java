@@ -1,4 +1,4 @@
-package be.pxl.discoveryservice;
+package be.foodexpress.discoveryservice;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
