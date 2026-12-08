@@ -22,7 +22,7 @@ interface OrderState {
   // Bestellen
   submitting: boolean;
   submitError: ApiError | null;
-  placedOrder: Order | null; // de laatst geplaatste bestelling (voor de bevestiging)
+  placedOrder: Order | null;
 }
 
 /** Alles wat bij één gebruiker hoort. De leverslots zijn voor iedereen dezelfde en blijven staan. */
@@ -47,13 +47,6 @@ const initialState: OrderState = {
   placedOrder: null,
 };
 
-/**
- * Bewaart de toestand van US2: de box in opbouw, de leverslots en het resultaat van het bestellen.
- * providedIn: 'root' → de keuze blijft bewaard als de klant tussen menu en bestelpagina wisselt.
- * Omdat de store zo lang leeft als de app, maken we hem leeg zodra een andere gebruiker inlogt
- * of iemand uitlogt (zie withHooks): de box en de bevestiging horen bij één gebruiker.
- * De store gebruikt OrderService en DeliverySlotService om met de backend te praten.
- */
 export const OrderStore = signalStore(
   { providedIn: 'root' },
   withState(initialState),
@@ -87,7 +80,7 @@ export const OrderStore = signalStore(
           return store.recipeIds().includes(recipeId);
         },
 
-        /** Voegt een recept toe of haalt het weg. Meer dan MAX_RECIPES_PER_BOX kan niet. */
+        /** Voegt een recept toe of haalt he weg. */
         toggleRecipe(recipeId: number): void {
           const current = store.recipeIds();
           if (current.includes(recipeId)) {
@@ -102,7 +95,7 @@ export const OrderStore = signalStore(
           patchState(store, { persons: clamped, submitError: null });
         },
 
-        /** Een vol slot kan je niet kiezen. */
+        /** Een vol slot kunt ge niet kiezen. */
         selectSlot(slotId: number): void {
           const slot = store.slots().find((s) => s.id === slotId);
           if (slot && slot.available > 0) {
@@ -111,8 +104,8 @@ export const OrderStore = signalStore(
         },
 
         /**
-         * Plaatst de bestelling. Geeft true terug als het gelukt is.
-         * De backend controleert voorraad en slot synchroon; een 409 tonen we meteen aan de klant.
+         * Plaatst de bestelling. Geeft true terug alst gelukt is.
+         * De backend controleert voorraad en slot synchroon; een 409 tonen aan de klant.
          */
         async placeOrder(deliveryAddress: string): Promise<boolean> {
           const slotId = store.slotId();
@@ -137,7 +130,7 @@ export const OrderStore = signalStore(
             patchState(store, { submitting: false, submitError: error });
             if (error.code === 'SLOT_FULL' || error.code === 'SLOT_NOT_FOUND') {
               patchState(store, { slotId: null });
-              void loadSlots(); // toon meteen welke slots wél nog vrij zijn
+              void loadSlots(); // toon meteen welke slots nog vrij zijn
             }
             return false;
           }
@@ -148,15 +141,10 @@ export const OrderStore = signalStore(
           patchState(store, { placedOrder: null, submitError: null, recipeIds: [], slotId: null });
         },
 
-        /**
-         * Bij het (opnieuw) openen van de bestelpagina: de vorige bevestiging of fout niet meer tonen.
-         * De gekozen recepten blijven staan (die kan de klant net in het menu gekozen hebben).
-         */
         dismissConfirmation(): void {
           patchState(store, { placedOrder: null, submitError: null });
         },
 
-        /** Alles van de huidige gebruiker wissen (de leverslots blijven). */
         resetForUser(): void {
           patchState(store, emptyBox);
         },
@@ -171,7 +159,6 @@ export const OrderStore = signalStore(
   withHooks((store, auth = inject(AuthService)) => ({
     onInit(): void {
       // Wisselt de ingelogde gebruiker (uitloggen, of inloggen als iemand anders),
-      // dan hoort de box van de vorige gebruiker niet meer zichtbaar te zijn.
       let previousUser = auth.user()?.username ?? null;
       effect(() => {
         const currentUser = auth.user()?.username ?? null;
